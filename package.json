@@ -1,0 +1,26 @@
+{
+  "name": "study-site",
+  "version": "1.0.0",
+  "description": "星光学习站：高一期末学习激励网站",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "seed": "node seed-knowledge.js && node seed-exercises.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^13.2.0",
+    "compression": "^1.8.2",
+    "dompurify": "^3.5.2",
+    "express": "^5.3.0",
+    "jsdom": "^31.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "localtunnel": "^2.0.2",
+    "marked": "^18.4.5",
+    "multer": "^2.5.0"
+  }
+}
