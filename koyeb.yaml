@@ -1,0 +1,7 @@
+# Koyeb 部署参考（在 Koyeb 控制台按此填写即可，或使用 Dockerfile 自动识别）
+# Service name : xingguang-study
+# Environment  : Node.js / Docker（选 Docker，Koyeb 会自动读取仓库里的 Dockerfile）
+# 监听端口      : 8000（Dockerfile 里已设 EXPOSE 8000 + PORT=8000）
+# 环境变量      : JWT_SECRET=<随机长字符串>，DATA_DIR=/var/data
+# 免费实例      : 选 Free（Nano 级别）
+# 注意           : Koyeb 免费实例不带持久磁盘，数据在重启后可能重置；如需长期保存数据请升级付费卷

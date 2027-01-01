@@ -109,3 +109,20 @@ curl -X POST https://你的域名/api/knowledge -H "Authorization: Bearer <token
 - **reset 数据**：停服务 → 删除 `data/app.db*` → 重新 `npm run seed` → 重启。
 - **修改主题/背景/班级/同学/账号**：管理员登录 → 设置页。
 - **修改每日任务**：任意老师账号登录 → 每日任务 → 发布/修改任务。
+
+
+## 八、Koyeb 部署（免绑卡，推荐）
+
+1. 注册 Koyeb：<https://app.koyeb.com/auth/signup>（GitHub 或邮箱，免费、不需要银行卡）
+2. 登录后点 **Create Service**
+3. **Source** 选 **GitHub** → 授权 → 选仓库 `ilylect42/study-site`
+4. Builder 选 **Dockerfile**（项目根目录已有，Koyeb 会自动识别），分支 `main`
+5. 端口（Port）填 **8000**（Dockerfile 里已暴露）
+6. **Environment variables** 加：
+   - `JWT_SECRET` = 一串随机长字符串
+   - `DATA_DIR` = `/var/data`
+7. Instance 选 **Free**
+8. 点 **Deploy**，等 1~2 分钟拿到 `https://xxx.koyeb.app` 的地址
+
+> 注意：Koyeb 免费实例没有持久磁盘，实例重启/重新部署后数据会回到初始状态（10 位同学、知识库、习题库都会自动重新植入）。
+> 要长期保留数据需升级到付费卷（或换有持久卷的平台）。

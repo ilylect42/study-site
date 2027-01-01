@@ -1025,4 +1025,5 @@ function run() {
   }
   console.log('seeded knowledge:', items.length);
 }
-run();
+if (require.main === module) run();
+module.exports = run;

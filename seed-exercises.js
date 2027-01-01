@@ -62,11 +62,15 @@ const items = [
    `探究温度对酶活性的影响时，为什么不能选用过氧化氢酶？`,
    `因为过氧化氢本身在高温下会加速分解，干扰实验结果；实验应选淀粉酶（淀粉与碘液显色）或唾液淀粉酶。`, 3, 0],
 ];
+function run() {
 const c = db.prepare('SELECT COUNT(*) c FROM exercises').get().c;
-if (c > 0) { console.log('exercises already seeded:', c); process.exit(0); }
+if (c > 0) { console.log('exercises already seeded:', c); return; }
 const ins = db.prepare(`INSERT INTO exercises(subject,book,category,title,tags,content,answer,difficulty,time_limit,sort,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`);
 let sort = 0;
 for (const [subject, book, category, title, tags, content, answer, difficulty, time_limit] of items) {
   ins.run(subject, book, category, title, tags, content, answer, difficulty, time_limit, sort++, 'seed', new Date().toISOString());
 }
 console.log('seeded exercises:', items.length);
+}
+if (require.main === module) run();
+module.exports = run;
