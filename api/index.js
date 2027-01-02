@@ -1,8 +1,22 @@
 'use strict';
-/* Vercel Serverless 入口：所有 /api/* 请求都进到这里，转给 Express 应用 */
-const app = require('../server/index.js');
+/* Vercel Serverless 入口：所有 /api/* 请求都进到这里，转给 Express 应用
+   出错时把错误信息直接显示出来，便于排查 */
+let app = null;
+try {
+  app = require('../server/index.js');
+} catch (e) {
+  app = null;
+  module.exports = (req, res) => {
+    res.status(500).json({ error: 'BOOT_ERROR: ' + (e && e.stack || e) });
+  };
+}
 
-module.exports = (req, res) => {
-  // Express app 是一个 (req,res) 处理函数
-  return app(req, res);
-};
+if (app) {
+  module.exports = (req, res) => {
+    try {
+      return app(req, res);
+    } catch (e) {
+      res.status(500).json({ error: 'RUN_ERROR: ' + (e && e.stack || e) });
+    }
+  };
+}
