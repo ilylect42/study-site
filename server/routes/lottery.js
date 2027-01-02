@@ -9,7 +9,7 @@ const { memo } = require('../lib/cache');
 
 function studentOf(req) {
   const id = Number(req.query.student_id || req.body?.student_id || req.student_id);
-  return db.prepare('SELECT * FROM students WHERE id=?').get(id);
+  return db.prepare('SELECT * FROM students WHERE id=$1').get(id);
 }
 
 router.get('/lottery/pool', (req, res) => {
@@ -29,25 +29,25 @@ router.get('/lottery/status', (req, res) => {
   const cost = ticket <= 0 ? 50 : ctx.ticketPrice(ticket);
   const bal = ctx.balance(sid);
   const props = db.prepare(`SELECT p.*, i.name, i.kind AS ikind, i.rarity, i.effect, i.mechanic, i.cd_days, i.quality
-    FROM user_props p JOIN lottery_items i ON i.id=p.item_id WHERE p.student_id=? ORDER BY i.kind, i.name`).all(sid);
-  const logs = db.prepare('SELECT * FROM lottery_logs WHERE student_id=? ORDER BY id DESC LIMIT 50').all(sid);
-  const buffs = db.prepare('SELECT * FROM buffs WHERE student_id=? ORDER BY id DESC LIMIT 30').all(sid);
+    FROM user_props p JOIN lottery_items i ON i.id=p.item_id WHERE p.student_id=$1 ORDER BY i.kind, i.name`).all(sid);
+  const logs = db.prepare('SELECT * FROM lottery_logs WHERE student_id=$1 ORDER BY id DESC LIMIT 50').all(sid);
+  const buffs = db.prepare('SELECT * FROM buffs WHERE student_id=$1 ORDER BY id DESC LIMIT 30').all(sid);
   res.json({ ticket, cost, isFree: ticket <= 0, balance: bal, props, logs, buffs });
 });
 
 router.post('/lottery/draw', auth.requireEditor, (req, res) => {
   const sid = Number(req.body?.student_id);
-  const student = db.prepare('SELECT * FROM students WHERE id=?').get(sid);
+  const student = db.prepare('SELECT * FROM students WHERE id=$1').get(sid);
   if (!student) return res.status(404).json({ error: '同学不存在' });
   try {
     let forceRarity = null;
     const lake = db.prepare("SELECT * FROM lottery_items WHERE mechanic='lake' AND active=1 LIMIT 1").get();
     if (lake) {
-      const row = db.prepare("SELECT * FROM user_props WHERE student_id=? AND item_id=? AND cd_until IS NULL").get(sid, lake.id);
+      const row = db.prepare("SELECT * FROM user_props WHERE student_id=$1 AND item_id=$2 AND cd_until IS NULL").get(sid, lake.id);
       if (row && row.qty > 0) {
         forceRarity = '史诗';
         eng.consumeProp(sid, lake.id, 1);
-        db.prepare("UPDATE user_props SET cd_until=NULL WHERE student_id=? AND item_id=?").run(sid, lake.id);
+        db.prepare("UPDATE user_props SET cd_until=NULL WHERE student_id=$1 AND item_id=$2").run(sid, lake.id);
       }
     }
     const draw = eng.drawLottery(sid, { forceRarity });
@@ -70,20 +70,20 @@ router.get('/lottery/items', auth.requireAdmin, (req, res) => {
 router.post('/lottery/items', auth.requireAdmin, (req, res) => {
   const { kind, name, rarity, quality, effect, cd_days, mechanic } = req.body || {};
   if (!['ghost', 'item', 'shard'].includes(kind) || !name) return res.status(400).json({ error: '参数错误' });
-  const info = db.prepare('INSERT INTO lottery_items(kind,name,rarity,quality,effect,cd_days,mechanic,active) VALUES(?,?,?,?,?,?,?,1)')
+  const info = db.prepare('INSERT INTO lottery_items(kind,name,rarity,quality,effect,cd_days,mechanic,active) VALUES($1,$2,$3,$4,$5,$6,$7,1) RETURNING id')
     .run(kind, name, rarity || '普通', quality || '', effect || '', Number(cd_days) || 0, mechanic || '');
-  res.json({ ok: true, item: db.prepare('SELECT * FROM lottery_items WHERE id=?').get(info.lastInsertRowid) });
+  res.json({ ok: true, item: db.prepare('SELECT * FROM lottery_items WHERE id=$1').get(info.lastInsertRowid) });
 });
 router.put('/lottery/items/:id', auth.requireAdmin, (req, res) => {
-  const it = db.prepare('SELECT * FROM lottery_items WHERE id=?').get(req.params.id);
+  const it = db.prepare('SELECT * FROM lottery_items WHERE id=$1').get(req.params.id);
   if (!it) return res.status(404).json({ error: '不存在' });
   const b = req.body || {};
-  db.prepare('UPDATE lottery_items SET name=?,rarity=?,quality=?,effect=?,cd_days=?,mechanic=?,active=? WHERE id=?')
+  db.prepare('UPDATE lottery_items SET name=$1,rarity=$2,quality=$3,effect=$4,cd_days=$5,mechanic=$6,active=$7 WHERE id=$8')
     .run(b.name ?? it.name, b.rarity ?? it.rarity, b.quality ?? it.quality, b.effect ?? it.effect, b.cd_days ?? it.cd_days, b.mechanic ?? it.mechanic, b.active !== undefined ? (b.active ? 1 : 0) : it.active, it.id);
-  res.json({ ok: true, item: db.prepare('SELECT * FROM lottery_items WHERE id=?').get(it.id) });
+  res.json({ ok: true, item: db.prepare('SELECT * FROM lottery_items WHERE id=$1').get(it.id) });
 });
 router.delete('/lottery/items/:id', auth.requireAdmin, (req, res) => {
-  db.prepare('DELETE FROM lottery_items WHERE id=?').run(req.params.id);
+  db.prepare('DELETE FROM lottery_items WHERE id=$1').run(req.params.id);
   res.json({ ok: true });
 });
 
@@ -95,8 +95,8 @@ router.post('/lottery/use', auth.requireEditor, (req, res) => {
   const prop = eng.propRow(sid, iid);
   const item = eng.byId(iid);
   if (!prop || !item) return res.status(400).json({ error: '你没有这件物品' });
-  const student = db.prepare('SELECT * FROM students WHERE id=?').get(sid);
-  const target = target_student_id ? db.prepare('SELECT * FROM students WHERE id=?').get(Number(target_student_id)) : null;
+  const student = db.prepare('SELECT * FROM students WHERE id=$1').get(sid);
+  const target = target_student_id ? db.prepare('SELECT * FROM students WHERE id=$1').get(Number(target_student_id)) : null;
   const mech = item.mechanic || '';
   const today = todayStr();
   const cdCheck = () => prop.cd_until && prop.cd_until > now();
@@ -162,7 +162,7 @@ router.post('/lottery/use', auth.requireEditor, (req, res) => {
         break;
       case 'scissors':
         if (!target) throw new Error('请选择目标同学');
-        db.prepare("DELETE FROM buffs WHERE student_id=? AND date=? AND kind='multiplier'").run(target.id, today);
+        db.prepare("DELETE FROM buffs WHERE student_id=$1 AND date=$2 AND kind='multiplier'").run(target.id, today);
         msg = `剪断 ${target.name} 今日的 buff`;
         break;
       case 'mask':
@@ -175,7 +175,7 @@ router.post('/lottery/use', auth.requireEditor, (req, res) => {
         break;
       case 'ancient_mirror': {
         if (!target) throw new Error('请选择目标同学');
-        const rows = db.prepare('SELECT * FROM user_props WHERE student_id=? AND qty>0 ORDER BY RANDOM() LIMIT 1').all(target.id);
+        const rows = db.prepare('SELECT * FROM user_props WHERE student_id=$1 AND qty>0 ORDER BY RANDOM() LIMIT 1').all(target.id);
         if (rows.length) { eng.addProp(sid, rows[0].item_id, 1); msg = `复制了 ${target.name} 的一件物品`; }
         else msg = '对方没有可复制的物品';
         break;
@@ -186,7 +186,7 @@ router.post('/lottery/use', auth.requireEditor, (req, res) => {
         break;
       case 'phone': {
         if (!target) throw new Error('请选择目标同学');
-        const r = db.prepare('SELECT * FROM lottery_logs WHERE student_id=? ORDER BY id DESC LIMIT 1').get(target.id);
+        const r = db.prepare('SELECT * FROM lottery_logs WHERE student_id=$1 ORDER BY id DESC LIMIT 1').get(target.id);
         msg = r ? `${target.name} 最近一次抽到：${r.item_name}` : '对方还没有抽奖记录';
         break;
       }
@@ -225,12 +225,12 @@ router.post('/lottery/substitute', auth.requireEditor, (req, res) => {
   const prop = eng.propRow(sid, tg.id);
   if (!prop) return res.status(400).json({ error: '你没有替死鬼' });
   if (prop.cd_until && prop.cd_until > now()) return res.status(400).json({ error: '替死鬼冷却中：' + ctx.localDateStr(prop.cd_until) });
-  const p = db.prepare('SELECT * FROM purchases WHERE id=?').get(purchase_id);
+  const p = db.prepare('SELECT * FROM purchases WHERE id=$1').get(purchase_id);
   if (!p) return res.status(404).json({ error: '购买记录不存在' });
   const maxPay = Math.min(Number(limit) || 15, 15);
   const amount = Math.min(p.price, maxPay);
   // 从多人随机消耗积分来支付
-  const others = db.prepare('SELECT id FROM students WHERE id!=? AND active=1').all(p.student_id);
+  const others = db.prepare('SELECT id FROM students WHERE id!=$1 AND active=1').all(p.student_id);
   let remaining = amount;
   const used = [];
   while (remaining > 0 && others.length) {
@@ -258,7 +258,7 @@ router.post('/lottery/wish', auth.requireEditor, (req, res) => {
   if (!wg) return res.status(404).json({ error: '许愿鬼未配置' });
   const prop = eng.propRow(sid, wg.id);
   if (!prop) return res.status(400).json({ error: '你没有许愿鬼' });
-  const p = purchase_id ? db.prepare('SELECT * FROM purchases WHERE id=?').get(purchase_id) : null;
+  const p = purchase_id ? db.prepare('SELECT * FROM purchases WHERE id=$1').get(purchase_id) : null;
   if (!p) return res.status(400).json({ error: '请选择要抵消的消费记录' });
   // 抵消消费：退回积分
   const key = p.item_kind === 'total' ? 'total' : `sub:${p.item_kind}`;
@@ -280,7 +280,7 @@ router.post('/lottery/wish', auth.requireEditor, (req, res) => {
 router.get('/ledger', (req, res) => {
   const sid = Number(req.query.student_id);
   if (!sid) return res.status(400).json({ error: '缺少 student_id' });
-  const rows = db.prepare('SELECT * FROM ledger WHERE student_id=? ORDER BY id DESC LIMIT 300').all(sid);
+  const rows = db.prepare('SELECT * FROM ledger WHERE student_id=$1 ORDER BY id DESC LIMIT 300').all(sid);
   res.json({
     ledger: rows, balance: ctx.balance(sid),
     subjects: Object.fromEntries(ctx.SUBJECTS.map(s => [s, ctx.subjectBalance(sid, s)]))
@@ -299,9 +299,9 @@ router.get('/lottery/bundle', (req, res) => {
       const ticket = ctx.currentTicket(sid);
       const cost = ticket <= 0 ? 50 : ctx.ticketPrice(ticket);
       const bal = ctx.balance(sid);
-      const props = db.prepare(`SELECT p.*, i.name, i.kind AS ikind, i.rarity, i.effect, i.mechanic, i.cd_days, i.quality FROM user_props p JOIN lottery_items i ON i.id=p.item_id WHERE p.student_id=? ORDER BY i.kind, i.name`).all(sid);
-      const logs = db.prepare('SELECT * FROM lottery_logs WHERE student_id=? ORDER BY id DESC LIMIT 50').all(sid);
-      const buffs = db.prepare('SELECT * FROM buffs WHERE student_id=? ORDER BY id DESC LIMIT 30').all(sid);
+      const props = db.prepare(`SELECT p.*, i.name, i.kind AS ikind, i.rarity, i.effect, i.mechanic, i.cd_days, i.quality FROM user_props p JOIN lottery_items i ON i.id=p.item_id WHERE p.student_id=$1 ORDER BY i.kind, i.name`).all(sid);
+      const logs = db.prepare('SELECT * FROM lottery_logs WHERE student_id=$1 ORDER BY id DESC LIMIT 50').all(sid);
+      const buffs = db.prepare('SELECT * FROM buffs WHERE student_id=$1 ORDER BY id DESC LIMIT 30').all(sid);
       status = { ticket, cost, isFree: ticket <= 0, balance: bal, props, logs, buffs };
     }
     const students = db.prepare('SELECT * FROM students WHERE active=1 ORDER BY sort, id').all().map(s => ({ id: s.id, name: s.name, balance: ctx.balance(s.id), ticket: ctx.currentTicket(s.id) }));

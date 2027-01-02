@@ -65,7 +65,7 @@ const items = [
 function run() {
 const c = db.prepare('SELECT COUNT(*) c FROM exercises').get().c;
 if (c > 0) { console.log('exercises already seeded:', c); return; }
-const ins = db.prepare(`INSERT INTO exercises(subject,book,category,title,tags,content,answer,difficulty,time_limit,sort,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`);
+const ins = db.prepare(`INSERT INTO exercises(subject,book,category,title,tags,content,answer,difficulty,time_limit,sort,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`);
 let sort = 0;
 for (const [subject, book, category, title, tags, content, answer, difficulty, time_limit] of items) {
   ins.run(subject, book, category, title, tags, content, answer, difficulty, time_limit, sort++, 'seed', new Date().toISOString());

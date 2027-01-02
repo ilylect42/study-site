@@ -1018,7 +1018,7 @@ const items = [
 function run() {
   const count = db.prepare('SELECT COUNT(*) c FROM knowledge').get().c;
   if (count > 0) { console.log('knowledge already seeded:', count); return; }
-  const ins = db.prepare(`INSERT INTO knowledge(section,subject,book,title,category,content,sort,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)`);
+  const ins = db.prepare(`INSERT INTO knowledge(section,subject,book,title,category,content,sort,created_by,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`);
   let sort = 0;
   for (const [section, subject, book, title, category, content] of items) {
     ins.run(section, subject, book, title, category, content, sort++, 'seed', new Date().toISOString());

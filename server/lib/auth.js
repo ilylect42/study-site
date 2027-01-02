@@ -23,7 +23,7 @@ function parseToken(req) {
 function authMiddleware(req, res, next) {
   const payload = parseToken(req);
   if (payload) {
-    const user = db.prepare('SELECT id,username,role,subject,display_name,can_edit,active FROM accounts WHERE id=?').get(payload.uid);
+    const user = db.prepare('SELECT id,username,role,subject,display_name,can_edit,active FROM accounts WHERE id=$1').get(payload.uid);
     if (user && user.active) req.user = user;
   }
   next();

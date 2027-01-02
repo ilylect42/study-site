@@ -7,15 +7,15 @@ const { memo } = require('../lib/cache');
 
 function buildReport(from, to, { studentId = null, mode = 'daily' } = {}) {
   const students = db.prepare('SELECT * FROM students WHERE active=1 ORDER BY sort, id').all();
-  const dates = db.prepare('SELECT DISTINCT date FROM completions WHERE date BETWEEN ? AND ? ORDER BY date').all(from, to).map(r => r.date);
+  const dates = db.prepare('SELECT DISTINCT date FROM completions WHERE date BETWEEN $1 AND $2 ORDER BY date').all(from, to).map(r => r.date);
   // 也包含有任务但没人完成的日期
-  const taskDates = db.prepare('SELECT DISTINCT date FROM tasks WHERE date BETWEEN ? AND ? ORDER BY date').all(from, to).map(r => r.date);
+  const taskDates = db.prepare('SELECT DISTINCT date FROM tasks WHERE date BETWEEN $1 AND $2 ORDER BY date').all(from, to).map(r => r.date);
   const allDates = [...new Set([...dates, ...taskDates])].sort();
   const studentRows = students.map(s => {
     let done = 0, days = 0;
     const perSub = Object.fromEntries(ctx.SUBJECTS.map(x => [x, 0]));
     for (const d of allDates) {
-      const rows = db.prepare('SELECT subject FROM completions WHERE date=? AND student_id=? AND done=1').all(d, s.id);
+      const rows = db.prepare('SELECT subject FROM completions WHERE date=$1 AND student_id=$2 AND done=1').all(d, s.id);
       if (rows.length) { days++; done += rows.length; for (const r of rows) perSub[r.subject]++; }
     }
     const totalPoints = ctx.balance(s.id);
@@ -23,7 +23,7 @@ function buildReport(from, to, { studentId = null, mode = 'daily' } = {}) {
   });
   studentRows.sort((a, b) => b.done - a.done || b.totalPoints - a.totalPoints);
   const rowsPerDate = allDates.map(d => {
-    const rows = db.prepare('SELECT student_id, subject FROM completions WHERE date=? AND done=1').all(d);
+    const rows = db.prepare('SELECT student_id, subject FROM completions WHERE date=$1 AND done=1').all(d);
     const map = {};
     for (const r of rows) map[r.student_id] = (map[r.student_id] || 0) + 1;
     return {
@@ -56,8 +56,8 @@ router.get('/analysis/auto', (req, res) => {
     let out = '';
     for (const d of dates) {
       const students = db.prepare('SELECT * FROM students WHERE active=1 ORDER BY sort,id').all();
-      const tasks = db.prepare('SELECT * FROM tasks WHERE date=?').all(d);
-      const rows = db.prepare('SELECT * FROM completions WHERE date=? AND done=1').all(d);
+      const tasks = db.prepare('SELECT * FROM tasks WHERE date=$1').all(d);
+      const rows = db.prepare('SELECT * FROM completions WHERE date=$1 AND done=1').all(d);
       const map = {};
       for (const row of rows) { map[row.student_id] = map[row.student_id] || {}; map[row.student_id][row.subject] = true; }
       out += `【${d} 每日任务完成情况】\n`;
@@ -74,7 +74,7 @@ router.get('/analysis/auto', (req, res) => {
   if (kind === 'rank' || kind === 'total') {
     let out = '【积分总排名】\n排名\t姓名\t总积分\t完成科目数\n';
     const all = db.prepare('SELECT * FROM students WHERE active=1 ORDER BY sort,id').all();
-    const ranked = all.map(s => ({ s, bal: ctx.balance(s.id), done: db.prepare('SELECT COUNT(*) c FROM completions WHERE student_id=? AND done=1').get(s.id).c }))
+    const ranked = all.map(s => ({ s, bal: ctx.balance(s.id), done: db.prepare('SELECT COUNT(*) c FROM completions WHERE student_id=$1 AND done=1').get(s.id).c }))
       .sort((a, b) => b.bal - a.bal);
     ranked.forEach((r, i) => { out += `${i + 1}\t${r.s.name}\t${r.bal}\t${r.done}\n`; });
     return res.json({ ok: true, text: out });
@@ -114,8 +114,8 @@ router.get('/analysis/bundle', (req, res) => {
       const dates = date ? [date] : report.dates;
       for (const d of dates) {
         const students = db.prepare('SELECT * FROM students WHERE active=1 ORDER BY sort,id').all();
-        const tasks = db.prepare('SELECT * FROM tasks WHERE date=?').all(d);
-        const rows = db.prepare('SELECT * FROM completions WHERE date=? AND done=1').all(d);
+        const tasks = db.prepare('SELECT * FROM tasks WHERE date=$1').all(d);
+        const rows = db.prepare('SELECT * FROM completions WHERE date=$1 AND done=1').all(d);
         const map = {};
         for (const row of rows) { map[row.student_id] = map[row.student_id] || {}; map[row.student_id][row.subject] = true; }
         text += `【${d} 每日任务完成情况】\n`;
@@ -130,7 +130,7 @@ router.get('/analysis/bundle', (req, res) => {
     } else if (kind === 'rank' || kind === 'total') {
       text = '【积分总排名】\n排名\t姓名\t总积分\t完成科目数\n';
       const all = db.prepare('SELECT * FROM students WHERE active=1 ORDER BY sort,id').all();
-      const ranked = all.map(s => ({ s, bal: ctx.balance(s.id), done: db.prepare('SELECT COUNT(*) c FROM completions WHERE student_id=? AND done=1').get(s.id).c })).sort((a, b) => b.bal - a.bal);
+      const ranked = all.map(s => ({ s, bal: ctx.balance(s.id), done: db.prepare('SELECT COUNT(*) c FROM completions WHERE student_id=$1 AND done=1').get(s.id).c })).sort((a, b) => b.bal - a.bal);
       ranked.forEach((r, i) => { text += `${i + 1}\t${r.s.name}\t${r.bal}\t${r.done}\n`; });
     } else {
       text = `【${from} ~ ${to} 学习情况汇总】\n排名\t姓名\t完成科目总数\t完成天数\t日均完成\n`;

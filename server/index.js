@@ -1,5 +1,6 @@
 'use strict';
 const path = require('path');
+try { require('dotenv').config({ path: path.join(__dirname, '..', '.env') }); } catch (e) {}
 const express = require('express');
 const { db, init, getSetting } = require('./db');
 const auth = require('./lib/auth');
@@ -21,7 +22,7 @@ function seedLottery() {
   const count = db.prepare('SELECT COUNT(*) c FROM lottery_items').get().c;
   if (count > 0) return;
   const data = require('./lib/lotteryData');
-  const ins = db.prepare('INSERT INTO lottery_items(kind,name,rarity,quality,effect,cd_days,mechanic,active) VALUES(?,?,?,?,?,?,?,1)');
+  const ins = db.prepare('INSERT INTO lottery_items(kind,name,rarity,quality,effect,cd_days,mechanic,active) VALUES($1,$2,$3,$4,$5,$6,$7,1) RETURNING id');
   data.GHOSTS.forEach(([name, rarity, effect, cd, mech]) => ins.run('ghost', name, rarity, '', effect, cd, mech));
   data.ITEMS.forEach(([name, rarity, effect, cd, mech]) => ins.run('item', name, rarity, '', effect, cd, mech));
   data.SHARDS.forEach(([ghost, name, desc]) => ins.run('shard', name, '稀有', ghost, desc, 0, ''));
@@ -77,4 +78,7 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, '0.0.0.0', () => console.log(`study-site listening on http://127.0.0.1:${PORT}`));
+if (!process.env.VERCEL) {
+  app.listen(PORT, '0.0.0.0', () => console.log(`study-site listening on http://127.0.0.1:${PORT}`));
+}
+module.exports = app;

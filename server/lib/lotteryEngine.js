@@ -5,9 +5,9 @@ const { RARITY_WEIGHTS } = require('./lotteryData');
 
 const RARITY_ORDER = ['普通', '稀有', '史诗', '传说'];
 
-function byId(id) { return db.prepare('SELECT * FROM lottery_items WHERE id=?').get(id); }
+function byId(id) { return db.prepare('SELECT * FROM lottery_items WHERE id=$1').get(id); }
 function propRow(studentId, itemId) {
-  return db.prepare('SELECT * FROM user_props WHERE student_id=? AND item_id=? ORDER BY id').get(studentId, itemId);
+  return db.prepare('SELECT * FROM user_props WHERE student_id=$1 AND item_id=$2 ORDER BY id').get(studentId, itemId);
 }
 
 function drawLottery(studentId, { forceRarity = null } = {}) {
@@ -49,11 +49,11 @@ function recordDraw(studentId, draw, { cost, actor }) {
   // 塞入物品
   const row = propRow(studentId, draw.pick.id);
   if (row) {
-    db.prepare('UPDATE user_props SET qty=qty+1, obtained_at=? WHERE id=?').run(ts, row.id);
+    db.prepare('UPDATE user_props SET qty=qty+1, obtained_at=$1 WHERE id=$2').run(ts, row.id);
   } else {
-    db.prepare('INSERT INTO user_props(student_id,item_id,qty,obtained_at) VALUES(?,?,1,?)').run(studentId, draw.pick.id, ts);
+    db.prepare('INSERT INTO user_props(student_id,item_id,qty,obtained_at) VALUES($1,$2,1,$3) RETURNING id').run(studentId, draw.pick.id, ts);
   }
-  db.prepare(`INSERT INTO lottery_logs(student_id,item_id,item_name,kind,rarity,cost,ts) VALUES(?,?,?,?,?,?,?)`)
+  db.prepare(`INSERT INTO lottery_logs(student_id,item_id,item_name,kind,rarity,cost,ts) VALUES($1,$2,$3,$4,$5,$6,$7)`)
     .run(studentId, draw.pick.id, draw.pick.name, draw.pick.kind, draw.pick.rarity, cost, ts);
   return nextTicket;
 }
@@ -62,21 +62,21 @@ function recordDraw(studentId, draw, { cost, actor }) {
 function consumeProp(studentId, itemId, qty = 1) {
   const row = propRow(studentId, itemId);
   if (!row || row.qty < qty) return false;
-  if (row.qty - qty <= 0) db.prepare('DELETE FROM user_props WHERE id=?').run(row.id);
-  else db.prepare('UPDATE user_props SET qty=qty-? WHERE id=?').run(qty, row.id);
+  if (row.qty - qty <= 0) db.prepare('DELETE FROM user_props WHERE id=$1').run(row.id);
+  else db.prepare('UPDATE user_props SET qty=qty-$1 WHERE id=$2').run(qty, row.id);
   return true;
 }
 function addProp(studentId, itemId, qty = 1) {
   const row = propRow(studentId, itemId);
   const ts = now();
-  if (row) db.prepare('UPDATE user_props SET qty=qty+? WHERE id=?').run(qty, row.id);
-  else db.prepare('INSERT INTO user_props(student_id,item_id,qty,obtained_at) VALUES(?,?,?,?)').run(studentId, itemId, qty, ts);
+  if (row) db.prepare('UPDATE user_props SET qty=qty+$1 WHERE id=$2').run(qty, row.id);
+  else db.prepare('INSERT INTO user_props(student_id,item_id,qty,obtained_at) VALUES($1,$2,$3,$4) RETURNING id').run(studentId, itemId, qty, ts);
 }
 function setPropState(studentId, itemId, fields) {
   const row = propRow(studentId, itemId);
   if (!row) return;
   const sets = Object.keys(fields).map(k => `${k}=?`).join(',');
-  db.prepare(`UPDATE user_props SET ${sets} WHERE id=?`).run(...Object.values(fields), row.id);
+  db.prepare(`UPDATE user_props SET ${sets} WHERE id=$1`).run(...Object.values(fields), row.id);
 }
 
 function addTempBuff(studentId, date, kind, value, days, source, note) {
@@ -84,7 +84,7 @@ function addTempBuff(studentId, date, kind, value, days, source, note) {
   const rows = [];
   for (let i = 0; i < days; i++) {
     const d = ctx.addDays(date, i);
-    rows.push(db.prepare(`INSERT INTO buffs(student_id,date,kind,value,source,created_at) VALUES(?,?,?,?,?,?)`)
+    rows.push(db.prepare(`INSERT INTO buffs(student_id,date,kind,value,source,created_at) VALUES($1,$2,$3,$4,$5,$6)`)
       .run(studentId, d, kind, value, source || '', ts));
   }
   return rows;
@@ -94,14 +94,14 @@ function addPermanentBuff(studentId, kind, value, source, meta, days = 2) {
   const ts = now();
   const date = todayStr();
   for (let i = 0; i < days; i++) {
-    db.prepare(`INSERT INTO buffs(student_id,date,kind,value,source,meta,created_at) VALUES(?,?,?,?,?,?,?)`)
+    db.prepare(`INSERT INTO buffs(student_id,date,kind,value,source,meta,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)`)
       .run(studentId, ctx.addDays(date, i), kind, value, source || '', meta ? JSON.stringify(meta) : null, ts);
   }
 }
 
 function expireBuffs() {
   const t = now();
-  db.prepare("UPDATE buffs SET expires_at=? WHERE kind='quiet' AND expires_at < ?").run(t, t);
+  db.prepare("UPDATE buffs SET expires_at=$1 WHERE kind='quiet' AND expires_at < $2").run(t, t);
 }
 
 function quietTransfer(fromStudent, toStudent, max = 7, note = '静悄悄') {
@@ -126,7 +126,7 @@ function attack(attackerId, targetId, { amount = 3, note = '灵异袭击', effec
     return { success: false, note: '无法对自己发动' };
   }
   // 1. 替死：目标有正在生效的替死鬼（由外部传入 ref 判断）
-  const target = db.prepare('SELECT id,name FROM students WHERE id=?').get(targetId);
+  const target = db.prepare('SELECT id,name FROM students WHERE id=$1').get(targetId);
   if (!target) return { success: false, note: '目标不存在' };
   // 2. 鬼烛抵挡
   const candleItem = db.prepare("SELECT id FROM lottery_items WHERE mechanic='candle' AND active=1 LIMIT 1").get();
@@ -134,15 +134,15 @@ function attack(attackerId, targetId, { amount = 3, note = '灵异袭击', effec
   let blocked = false;
   for (const ci of [candleItem, candle2]) {
     if (!ci) continue;
-    const row = db.prepare("SELECT * FROM user_props WHERE student_id=? AND item_id=? AND cd_until IS NOT NULL").get(targetId, ci.id);
+    const row = db.prepare("SELECT * FROM user_props WHERE student_id=$1 AND item_id=$2 AND cd_until IS NOT NULL").get(targetId, ci.id);
     // 简化：用 user_props 的 activated_until 表示鬼烛剩余次数（JSON）
     if (row && row.activated_until) {
       let st = {};
       try { st = JSON.parse(row.activated_until); } catch {}
       if (st && st.block > 0) {
         st.block -= 1;
-        if (st.block <= 0) db.prepare('UPDATE user_props SET activated_until=NULL WHERE id=?').run(row.id);
-        else db.prepare('UPDATE user_props SET activated_until=? WHERE id=?').run(JSON.stringify(st), row.id);
+        if (st.block <= 0) db.prepare('UPDATE user_props SET activated_until=NULL WHERE id=$1').run(row.id);
+        else db.prepare('UPDATE user_props SET activated_until=$1 WHERE id=$2').run(JSON.stringify(st), row.id);
         blocked = true;
         break;
       }
@@ -176,11 +176,11 @@ function attack(attackerId, targetId, { amount = 3, note = '灵异袭击', effec
 function handleQuiet(studentId, max, note) {
   const quietItem = db.prepare("SELECT id FROM lottery_items WHERE mechanic='quiet' AND active=1 LIMIT 1").get();
   if (!quietItem) return;
-  const row = db.prepare("SELECT * FROM user_props WHERE student_id=? AND item_id=?").get(studentId, quietItem.id);
-  const buff = db.prepare("SELECT * FROM buffs WHERE student_id=? AND kind='quiet' AND expires_at > ? ORDER BY id DESC LIMIT 1").get(studentId, now());
+  const row = db.prepare("SELECT * FROM user_props WHERE student_id=$1 AND item_id=$2").get(studentId, quietItem.id);
+  const buff = db.prepare("SELECT * FROM buffs WHERE student_id=$1 AND kind='quiet' AND expires_at > $2 ORDER BY id DESC LIMIT 1").get(studentId, now());
   if (!buff) return;
   // 对该学生进行转移（随机找一名其他同学）
-  const others = db.prepare('SELECT id FROM students WHERE id!=? AND active=1').all(studentId);
+  const others = db.prepare('SELECT id FROM students WHERE id!=$1 AND active=1').all(studentId);
   if (!others.length) return;
   const other = others[Math.floor(Math.random() * others.length)];
   quietTransfer(other.id, studentId, Math.min(7, max), `静悄悄（${note}）`);
@@ -189,7 +189,7 @@ function handleQuiet(studentId, max, note) {
 function applyPassiveLaugh(targetId, attackerId) {
   const laughItem = db.prepare("SELECT id FROM lottery_items WHERE mechanic='laugh' AND active=1 LIMIT 1").get();
   if (!laughItem) return;
-  const row = db.prepare("SELECT * FROM user_props WHERE student_id=? AND item_id=?").get(targetId, laughItem.id);
+  const row = db.prepare("SELECT * FROM user_props WHERE student_id=$1 AND item_id=$2").get(targetId, laughItem.id);
   if (!row) return;
   const bal = ctx.balance(attackerId);
   const real = Math.min(1, Math.max(0, bal));
@@ -219,16 +219,16 @@ function applyWishPenalty(studentId, source = '许愿鬼') {
     msg = `扣除当前积分的 1/4（${cut} 分）`;
   } else {
     // 轻度：随机失去一件物品
-    const rows = db.prepare('SELECT * FROM user_props WHERE student_id=? AND qty>0').all(studentId);
+    const rows = db.prepare('SELECT * FROM user_props WHERE student_id=$1 AND qty>0').all(studentId);
     if (rows.length) {
       const r = rows[Math.floor(Math.random() * rows.length)];
       const it = byId(r.item_id);
-      db.prepare('UPDATE user_props SET qty=qty-1 WHERE id=?').run(r);
-      db.prepare('DELETE FROM user_props WHERE id=? AND qty<=0').run(r);
+      db.prepare('UPDATE user_props SET qty=qty-1 WHERE id=$1').run(r);
+      db.prepare('DELETE FROM user_props WHERE id=$1 AND qty<=0').run(r);
       msg = `随机失去一件物品：${it ? it.name : '未知物品'}`;
     } else msg = '随机失去一件物品（没有物品可失去）';
   }
-  db.prepare(`INSERT INTO buffs(student_id,date,kind,value,source,meta,created_at) VALUES(?,?,?,?,?,?,?)`)
+  db.prepare(`INSERT INTO buffs(student_id,date,kind,value,source,meta,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)`)
     .run(studentId, todayStr(), 'wish_penalty', 0, source, JSON.stringify({ msg }), now());
   return msg;
 }
