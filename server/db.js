@@ -43,6 +43,53 @@ const sab = new SharedArrayBuffer(SAB_SIZE);
 const i32 = new Int32Array(sab, 0, 8);
 const dataOff = 32;
 
+
+const WORKER_SRC = `
+const { parentPort, workerData } = require('worker_threads');
+const { Pool } = require('pg');
+const { sab, cfg } = workerData || {};
+const i32 = new Int32Array(sab, 0, 8);
+const data = new Uint8Array(sab, 32);
+const pool = new Pool({
+  host: cfg.host, port: Number(cfg.port || 6543), user: cfg.user,
+  password: cfg.password, database: cfg.database || 'postgres',
+  ssl: { rejectUnauthorized: false }, max: 3,
+  idleTimeoutMillis: 30000, connectionTimeoutMillis: 30000
+});
+pool.on('error', () => {});
+parentPort.on('message', (msg) => {
+  const { id, params, kind } = msg;
+  const len = Atomics.load(i32, 0);
+  const query = Buffer.from(sab, 32, len).toString('utf8');
+  (async () => {
+    let payload;
+    try {
+      const res = await pool.query(query, params || []);
+      let out;
+      if (kind === 'all') out = res.rows;
+      else if (kind === 'get') out = res.rows[0] || undefined;
+      else if (kind === 'run') out = { changes: res.rowCount || 0, lastInsertRowid: res.rows && res.rows[0] ? res.rows[0].id : undefined };
+      else out = res.rows;
+      payload = { id, ok: true, result: out };
+    } catch (e) {
+      payload = { id, ok: false, error: e.message, code: e.code };
+    }
+    const json = JSON.stringify(payload);
+    const bytes = Buffer.from(json, 'utf8');
+    if (bytes.length > data.length - 64) {
+      const errPayload = JSON.stringify({ id, ok: false, error: 'result too large' });
+      Buffer.from(errPayload, 'utf8').copy(Buffer.from(data.buffer, data.byteOffset));
+      Atomics.store(i32, 0, errPayload.length);
+    } else {
+      bytes.copy(Buffer.from(data.buffer, data.byteOffset));
+      Atomics.store(i32, 0, bytes.length);
+    }
+    Atomics.store(i32, 1, 1);
+    Atomics.notify(i32, 1);
+  })();
+});
+`;
+
 let worker = null;
 let workerReady = false;
 let seq = 0;
@@ -50,7 +97,8 @@ let seq = 0;
 function startWorker() {
   if (worker) return;
   const cfg = dbConfig();
-  worker = new Worker(path.join(__dirname, 'pgworker.js'), { workerData: { sab, cfg } });
+  // inline worker（避免 Vercel 打包后 worker 文件路径不存在的问题）
+  worker = new Worker(WORKER_SRC, { eval: true, workerData: { sab, cfg } });
   worker.on('error', (e) => { console.error('[pg worker] 错误:', e.message); });
   worker.on('exit', (code) => { console.error('[pg worker] 退出', code); worker = null; workerReady = false; });
   worker.unref?.();
